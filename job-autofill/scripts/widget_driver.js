@@ -14,7 +14,14 @@
   let seq = document.querySelectorAll('[data-jaf-ref]').length;   // 다시 주입해도 이미 붙은 번호와 안 겹치게
   const refOf = el => { if (!el.dataset.jafRef) el.dataset.jafRef = `w${++seq}`; return el.dataset.jafRef; };
   const byRef = r => document.querySelector(`[data-jaf-ref="${CSS.escape(r)}"]`);
+  const isOptLabel = x => x.tagName === 'LABEL' && x.control && /^(radio|checkbox)$/.test(x.control.type);
   function labelOf(el) {
+    if (el.type === 'radio') {   // 보기 라벨(유/무)이 아니라 줄 제목 (2026-12-08 연습 지원서에서 '유'로 읽던 것)
+      for (let p = el.parentElement, i = 0; p && i < 6; p = p.parentElement, i++) {
+        const l = [...p.querySelectorAll('label, th, dt, legend')].find(x => !x.contains(el) && !isOptLabel(x) && clean(x.textContent) && (x.compareDocumentPosition(el) & Node.DOCUMENT_POSITION_FOLLOWING));
+        if (l) return clean(l.textContent).replace(/\*$/, '').trim();
+      }
+    }
     if (el.id) { const l = document.querySelector(`label[for="${CSS.escape(el.id)}"]`); if (l && clean(l.textContent)) return clean(l.textContent).replace(/\*$/, '').trim(); }
     const lb = attr(el, 'aria-labelledby'); if (lb) { const t = lb.split(/\s+/).map(id => clean((document.getElementById(id) || {}).textContent)).join(' '); if (t) return t; }
     if (attr(el, 'aria-label')) return attr(el, 'aria-label');
@@ -43,8 +50,12 @@
   const mark = el => { document.querySelectorAll('.jaf-target').forEach(e => { e.classList.remove('jaf-target'); e.style.boxShadow = ''; }); if (!el) return; el.classList.add('jaf-target'); el.style.boxShadow = '0 0 0 3px #f59e0b, 0 0 16px #f59e0b'; };
   const esc = s => String(s).replace(/</g, '&lt;');
   let step = 0;
+  // 시간 재기 (2026-12-08): 훑기(nextStep) / 입력(act, 종류별) / 일부러 기다림(sleep) / 스크롤 대기
+  const T = window.__jafT || (window.__jafT = { wait: 0 });
+  const tAdd = (k, ms) => { T[k] = (T[k] || 0) + ms; };
+  window.JAFTiming = reset => { if (reset) { for (const k of Object.keys(T)) T[k] = 0; } const o = {}; for (const [k, v] of Object.entries(T)) o[k] = typeof v === 'number' ? Math.round(v) : v; return JSON.stringify(o); };
   window.JAFStep = () => {
-    const s = W.nextStep();
+    const t0 = performance.now(); const s = W.nextStep(); tAdd('scan_ms', performance.now() - t0); tAdd('scans', 1);
     if (s.action !== '입력' && s.action !== '버튼') { hud(`#${++step} <b>${s.action}</b> <span style="color:#9aa1ab">${esc(s.procedure)}</span>`); return JSON.stringify({ action: s.action }); }
     const info = W.classify(s.el); mark(info.box);
     return JSON.stringify({ action: s.action, ref: refOf(s.el), kind: s.kind, why: s.why, field: describe(s.el, s.kind) });
@@ -54,7 +65,7 @@
     if (value === null || value === undefined) { const grp = el.name && el.type === 'radio' ? [...document.querySelectorAll(`input[name="${CSS.escape(el.name)}"]`)] : [el]; grp.forEach(x => x.dataset.jafSkip = '1'); hud(`#${step} ${esc(info.kind)} <b>${esc(describe(el, info.kind).label)}</b> → 넣을 것 없음`); return JSON.stringify({ ok: true, how: 'skip' }); }
     let target = el;
     if (info.kind === 'radio' && el.name) target = [...document.querySelectorAll(`input[name="${CSS.escape(el.name)}"]`)].find(x => clean(optionLabel(x)) === clean(value)) || el;
-    const r = await W.act(target, W.classify(target), value);
+    const ta = performance.now(); const r = await W.act(target, W.classify(target), value); tAdd('act_ms', performance.now() - ta); tAdd(`act_${info.kind}_ms`, performance.now() - ta); tAdd('acts', 1);
     if (!r.ok) el.dataset.jafSkip = '1'; else { const grp = el.name && el.type === 'radio' ? [...document.querySelectorAll(`input[name="${CSS.escape(el.name)}"]`)] : [el]; grp.forEach(x => x.dataset.jafDone = '1'); }
     hud(`#${step} <span style="color:#9aa1ab">${esc(info.kind)}</span> <b>${esc(describe(el, info.kind).label)}</b> ← ${esc(value)} ${note ? `<span style="color:#9aa1ab">(${esc(note)})</span>` : ''} <span style="color:${r.ok ? '#4ac26b' : '#ff8a65'}">${r.ok ? '성공' : '실패 ' + esc(r.error || '')}</span>`);
     return JSON.stringify(r);
@@ -64,7 +75,7 @@
   window.JAFNext = async () => {
     for (let i = 0; i < 5; i++) {
       const s = JSON.parse(window.JAFStep());
-      if (s.action === '스크롤') { scrollTo(0, document.documentElement.scrollHeight); await new Promise(r => setTimeout(r, 300)); continue; }
+      if (s.action === '스크롤') { scrollTo(0, document.documentElement.scrollHeight); tAdd('scroll_wait_ms', 300); await new Promise(r => setTimeout(r, 300)); continue; }
       return JSON.stringify(s);
     }
     return JSON.stringify({ action: '멈춤' });
@@ -96,7 +107,25 @@
     const pf = window.JAFValue.flat(P), t0 = Date.now(), budget = opt.budget || 20000;
     const filled = [], skipped = [], failed = [], ask = [];
     let status = '계속';
+    // 아이디어 2·5: 즉시 칸은 한 번에. 페이지가 바뀐 뒤(새 섹션·줄)에만 다시 (MutationObserver)
+    let dirty = true; const mo = new MutationObserver(() => { dirty = true; }); mo.observe(document.body, { childList: true, subtree: true, attributes: true, attributeFilter: ['class', 'style', 'disabled', 'hidden'] });
+    const quickPass = () => {
+      const tq = performance.now(); dirty = false;
+      for (const x of W.scan()) {
+        if (!W.QUICK.has(x.kind) || W.isFilled(x.el, x.kind)) continue;
+        const f = describe(x.el, x.kind), d = resolve(f, pf);
+        if (!d.key || d.key === 'none') continue;                 // 비움·질문은 아래 반복이 처리 (기록 남김)
+        const value = f.options && f.options.length ? d.option : window.JAFValue.format(f, d.key, d.value, x.el);
+        if (value == null) continue;
+        const r = W.quick(x.el, x, value); if (!r) continue;
+        markGroup(x.el, 'jafDone', '1'); refOf(x.el); if (/\[\d+\]/.test(d.key)) used.add(d.key);
+        filled.push(`${f.label || f.placeholder || x.kind}←${short(value)}`); tAdd('quick', 1);
+      }
+      tAdd('quick_ms', performance.now() - tq);
+    };
+    try {
     while (Date.now() - t0 < budget) {
+      if (dirty && !opt.noQuick) quickPass();
       const s = JSON.parse(await window.JAFNext());
       if (s.action === '완료' || s.action === '멈춤') { status = s.action; break; }
       if (s.action === '버튼') { await window.JAFDo(s.ref, true); continue; }
@@ -118,6 +147,7 @@
       const r = JSON.parse(await window.JAFDo(s.ref, value, d.key));
       (r.ok ? filled : failed).push(r.ok ? `${label}←${short(value)}` : { ref: s.ref, label, key: d.key, value: short(value), error: r.error });
     }
+    } finally { mo.disconnect(); }
     // 프로필 항목이 화면 줄보다 많은 반복 묶음 → 줄 추가 필요
     const needRows = {};
     for (const b of ['language', 'license', 'career']) {
@@ -126,7 +156,7 @@
       if (have && want > have) needRows[b] = want - have;
     }
     hud(`<b>자동 ${status}</b> 채움 ${filled.length} · 비움 ${skipped.length} · Claude ${ask.length} · 실패 ${failed.length}`);
-    return JSON.stringify({ status, filled: filled.length, filled_list: filled, skipped, ask, failed, need_rows: needRows, sec: Math.round((Date.now() - t0) / 100) / 10 });
+    return JSON.stringify({ status, filled: filled.length, filled_list: filled, skipped, ask, failed, need_rows: needRows, sec: Math.round((Date.now() - t0) / 100) / 10, timing: JSON.parse(window.JAFTiming()) });
   };
   window.JAFFill = async items => {
     const out = [];

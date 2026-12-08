@@ -45,17 +45,21 @@ description: 한국 기업 채용 지원서(인적사항·학력·어학·자격
 - 프로필 서버가 꺼져 있으면 켠다: `python scripts/profile_server.py` (백그라운드, 양식은 안 띄움).
 
 ### 코드 넣기 (페이지를 새로 열 때마다)
-`javascript_tool`로 먼저 로컬 서버에서 불러오기를 시도한다:
+**이 코드 한 번만** `javascript_tool`로 실행한다 (파일 내용을 Claude가 다시 쓰지 않는다 — 그게 가장 느림).
+GitHub 공개 코드(https, jsDelivr) → 안 되면 로컬 서버 순서로, 4개를 **동시에** 받아 순서대로 실행:
 ```js
-const load = n => Promise.race([
-  new Promise((ok, ng) => { const s = document.createElement('script'); s.src = `http://127.0.0.1:8765/scripts/${n}.js`; s.onload = ok; s.onerror = () => ng(new Error(n)); document.head.appendChild(s); }),
-  new Promise((_, ng) => setTimeout(() => ng(new Error(n + ' 시간 초과')), 5000))]);
-let r; try { for (const n of ['popup_task', 'widget_policy', 'value_policy', 'widget_driver']) await load(n); r = 'ok'; } catch (e) { r = 'fail ' + e.message; }
-r + ' / ' + typeof window.JAFNext
+const N = ['popup_task', 'widget_policy', 'value_policy', 'widget_driver'];
+const SRC = ['https://cdn.jsdelivr.net/gh/EuroMinyoung186/claude-cite-info-filled-skills@main/job-autofill/scripts/', 'http://127.0.0.1:8765/scripts/'];
+const tryFrom = base => Promise.race([
+  Promise.all(N.map(n => new Promise((ok, ng) => { const s = document.createElement('script'); s.src = base + n + '.js'; s.async = false; s.onload = ok; s.onerror = () => ng(new Error(n)); document.head.appendChild(s); }))),
+  new Promise((_, ng) => setTimeout(() => ng(new Error('시간 초과')), 4000))]);
+let r = 'fail';
+for (const b of SRC) { if (typeof window.JAFAuto === 'function') break; try { await tryFrom(b); r = 'ok ' + b.slice(8, 30); break; } catch (e) { r = 'fail ' + e.message; } }
+r + ' / ' + typeof window.JAFAuto
 ```
-`fail`이면 세 파일을 읽어서 **내용을 그대로** `javascript_tool`로 순서대로 실행한다: `popup_task.js` → `widget_policy.js` → `value_policy.js` → `widget_driver.js`.
-- 원인: 사이트 보안 정책(CSP)이 막거나, Chrome이 "로컬 네트워크 기기 접근" 허용을 묻는 중이라 응답이 없음 (확인: 2026-12 실사이트에서 응답 없이 멈춤 → 5초 제한).
-  사용자가 그 사이트에 로컬 네트워크 접근을 허용하면 다음부터 불러오기가 된다고 알려 줄 수 있다.
+- 둘 다 `fail`일 때만(사이트 보안 정책 CSP가 외부 스크립트를 막는 경우) 파일 내용을 읽어 그대로 실행한다: `popup_task.js` → `widget_policy.js` → `value_policy.js` → `widget_driver.js`. 느리므로 마지막 수단.
+- 로컬 서버(127.0.0.1)는 https 사이트에서 Chrome "로컬 네트워크 접근" 허용 대기로 멈출 수 있다 (2026-12 확인) → 그래서 https 주소가 먼저.
+- jsDelivr `@main`은 GitHub에 올린 뒤 반영까지 최대 12시간 걸릴 수 있다 (바로 쓰려면 `@<커밋 해시>`로).
 이미 들어 있는지는 `typeof window.JAFNext === 'function'`으로 확인 (탭·페이지가 바뀌면 다시 넣는다). 화면 왼쪽에 진행 기록 패널이 뜬다.
 
 ### 반복 (code as policy)

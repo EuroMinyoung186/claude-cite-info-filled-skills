@@ -78,7 +78,9 @@
 (() => {
   const clean = s => (s || '').replace(/\s+/g, ' ').trim();
   const norm = s => clean(s).replace(/\s/g, '').toLowerCase();
-  const sleep = ms => new Promise(r => setTimeout(r, ms));
+  // 시간 재기: 일부러 기다린 시간 합계 (JAFAuto 결과의 timing.wait)
+  const T = window.__jafT || (window.__jafT = { wait: 0 });
+  const sleep = ms => { T.wait += ms; return new Promise(r => setTimeout(r, ms)); };
   const OWN = el => el.closest && el.closest('#jaf-hud, #jaf-marks');
   const attr = (el, a) => (el && el.getAttribute && el.getAttribute(a)) || '';
   const vis = el => { if (!el || !el.isConnected) return false; const r = el.getBoundingClientRect(); const st = getComputedStyle(el); return r.width > 1 && r.height > 1 && st.visibility !== 'hidden' && st.display !== 'none' && +st.opacity !== 0; };
@@ -442,7 +444,8 @@
         el.focus(); realClick(el); setNative(el, value); fire(el, ['input']); key(el, String(value).slice(-1));
         if (window.jQuery) { try { window.jQuery(el).trigger('keyup'); } catch (e) {} }
         let hit = null;
-        const named = v => items => items.find(x => same(x.textContent, v) || same((x.querySelector('[data-name]') || x).dataset.name || '', v));
+        const DIRECT = /직접\s*(입력|등록)|추가하기/;   // '○○ 직접 입력' 항목은 이름이 같아도 진짜 항목이 아님 (2026-12-08 연습 지원서: 경영학과 직접 입력을 골라 버림)
+        const named = v => items => items.find(x => !DIRECT.test(x.textContent) && (same(x.textContent, v) || same((x.querySelector('[data-name]') || x).dataset.name || '', v)));
         let direct = null;   // 첫 목록에 "직접 입력"이 있으면 기억 (꼬리 떼기도 실패하면 다시 치지 않고 바로 씀)
         hit = await waitList(items => { const h = named(value)(items); if (!h) direct = items.find(x => /직접\s*입력|직접\s*등록|추가하기|add\s*"/i.test(x.textContent)) || direct; return h; });
         // 같은 항목이 없으면 끝의 일반 꼬리(학과·과·전공·학부·학교)를 떼고 다시 검색 → 뗀 이름과 같은 항목만 (비슷한 것은 안 고름)
@@ -603,6 +606,28 @@
     forbidden: '절대 누르지 않음', consent: '사람', file: '사람', password: '사람', captcha: '사람', auth: '사람', prefilled: '건드리지 않음', disabled: '앞 칸 뒤 다시 관찰', unknown: 'probe',
   };
 
-  window.JAFWidget = { classify, probe, act, scan, nextStep, isFilled, KINDS, ensureInView, findOption, dialogLog, errorNear };
+  // ---------- 즉시 입력 (2026-12-08 사용자 아이디어 2: 같은 종류는 기다리지 않고 한 번에) ----------
+  //   텍스트·날짜 값·보이는 select·라디오는 값 설정이 바로 반영되므로 대기(sleep) 없이 넣고 바로 확인.
+  //   확인이 안 되면 null → 원래 절차(act)로. 측정: 연습 지원서에서 대기가 페이지 시간의 87%였음
+  const QUICK = new Set(['text', 'textarea', 'date', 'date-picker', 'number', 'native-select', 'radio']);
+  function quick(el, info, value) {
+    const { kind } = info; if (!QUICK.has(kind)) return null;
+    if (kind === 'native-select') {
+      if (el.tagName !== 'SELECT' || !vis(el) || el.disabled) return null;
+      const o = [...el.options].find(o => same(o.text, value)); if (!o) return null;
+      setNative(el, o.value); fire(el, ['input', 'change']); return el.value === o.value ? { ok: true, how: '즉시 선택' } : null;
+    }
+    if (kind === 'radio') {
+      const grp = el.name ? [...el.ownerDocument.querySelectorAll(`input[name="${CSS.escape(el.name)}"]`)] : [el];
+      const lab = x => clean(((x.id && x.ownerDocument.querySelector(`label[for="${CSS.escape(x.id)}"]`)) || x.closest('label') || {}).textContent || x.value);
+      const t = grp.find(x => same(lab(x), value)); if (!t) return null;
+      t.click(); return t.checked ? { ok: true, how: '즉시 선택' } : null;
+    }
+    if (el.disabled) return null;
+    setNative(el, String(value)); fire(el, ['input', 'keyup', 'change']);
+    return el.value === String(value) ? { ok: true, how: '즉시 입력' } : null;
+  }
+
+  window.JAFWidget = { classify, probe, act, quick, QUICK, scan, nextStep, isFilled, KINDS, ensureInView, findOption, dialogLog, errorNear };
   return `widget_policy loaded (${Object.keys(KINDS).length} kinds)`;
 })()
