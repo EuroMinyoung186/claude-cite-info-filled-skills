@@ -1,0 +1,450 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>지원서 자동입력 — 내 프로필</title>
+<style>
+  :root {
+    --bg: #f6f7f9; --card: #ffffff; --text: #1d2026; --muted: #6b7280; --line: #e3e6eb;
+    --accent: #2f6fed; --accent-weak: #e8f0fe; --ok: #1a7f37; --warn: #b54708; --danger: #c4320a;
+    --claude: #c96442; --claude-weak: #fbeee8;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #14161a; --card: #1c1f24; --text: #e8eaed; --muted: #9aa1ab; --line: #2c3037;
+      --accent: #7aa7ff; --accent-weak: #1f2a40; --ok: #4ac26b; --warn: #f0a35e; --danger: #ff8a65;
+      --claude: #e8916f; --claude-weak: #3a2620;
+    }
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--text); font: 15px/1.5 system-ui, -apple-system, "Malgun Gothic", sans-serif; }
+  .wrap { max-width: 760px; margin: 0 auto; padding: 24px 16px 110px; }
+  h1 { font-size: 22px; margin: 0 0 4px; }
+  .sub { color: var(--muted); margin: 0 0 16px; font-size: 13px; }
+  .notice { border: 1px solid var(--claude); background: var(--claude-weak); border-radius: 12px; padding: 12px 14px; margin-bottom: 16px; font-size: 13px; }
+  .notice b { color: var(--claude); }
+  .card { background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 20px; margin-bottom: 16px; }
+  .card h2 { font-size: 16px; margin: 0 0 16px; display: flex; align-items: center; gap: 8px; }
+  .card h2 .count { font-size: 12px; font-weight: 400; color: var(--muted); }
+  details.card > summary { font-size: 16px; font-weight: 700; cursor: pointer; list-style: none; }
+  details.card > summary::before { content: '＋ '; color: var(--accent); }
+  details.card[open] > summary::before { content: '－ '; }
+  details.card[open] > summary { margin-bottom: 16px; }
+  .grid { display: grid; grid-template-columns: 1fr 1fr; gap: 14px 16px; }
+  .full { grid-column: 1 / -1; }
+  @media (max-width: 560px) { .grid { grid-template-columns: 1fr; } }
+  .item { border: 1px dashed var(--line); border-radius: 10px; padding: 14px; margin-bottom: 12px; }
+  .item-head { display: flex; justify-content: space-between; align-items: center; margin-bottom: 10px; font-size: 13px; font-weight: 600; }
+  .empty { color: var(--muted); font-size: 13px; margin: 0 0 12px; }
+  label.f { display: flex; flex-direction: column; gap: 6px; font-size: 13px; color: var(--muted); }
+  label.f .k { color: var(--text); font-weight: 600; display: flex; gap: 6px; align-items: center; }
+  label.f .hint { font-size: 12px; }
+  .badge { display: none; font-size: 11px; font-weight: 600; color: var(--claude); border: 1px solid var(--claude); border-radius: 999px; padding: 0 7px; }
+  label.f.by-claude .badge { display: inline-block; }
+  label.f.by-claude input, label.f.by-claude select, label.f.by-claude textarea, label.f.by-claude .radios label:has(input:checked), label.f.by-claude .check { border-color: var(--claude); background: var(--claude-weak); }
+  input, select, textarea { font: inherit; color: var(--text); background: var(--bg); border: 1px solid var(--line); border-radius: 8px; padding: 9px 11px; width: 100%; }
+  textarea { min-height: 96px; resize: vertical; }
+  input:disabled { opacity: .5; }
+  input:focus, select:focus, textarea:focus { outline: 2px solid var(--accent); outline-offset: -1px; }
+  .radios { display: flex; gap: 8px; flex-wrap: wrap; }
+  .radios label, .check { display: inline-flex; align-items: center; gap: 6px; padding: 8px 12px; border: 1px solid var(--line); border-radius: 8px; color: var(--text); cursor: pointer; background: var(--bg); width: fit-content; }
+  .radios input, .check input { width: auto; }
+  .radios label:has(input:checked), .check:has(input:checked) { border-color: var(--accent); background: var(--accent-weak); }
+  .row { display: flex; gap: 8px; }
+  .row input { flex: 1; }
+  button { font: inherit; border: 1px solid var(--line); background: var(--card); color: var(--text); border-radius: 8px; padding: 9px 14px; cursor: pointer; white-space: nowrap; }
+  button.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
+  button.add { width: 100%; border-style: dashed; color: var(--accent); }
+  button.del { padding: 4px 10px; font-size: 12px; color: var(--danger); }
+  button:disabled { opacity: .5; cursor: default; }
+  .bar { position: fixed; left: 0; right: 0; bottom: 0; background: var(--card); border-top: 1px solid var(--line); }
+  .bar .in { max-width: 760px; margin: 0 auto; padding: 12px 16px; display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+  .status { color: var(--muted); font-size: 13px; margin-right: auto; }
+  .status.ok { color: var(--ok); } .status.warn { color: var(--warn); } .status.claude { color: var(--claude); }
+  details.raw { margin-top: 8px; } details.raw summary { cursor: pointer; color: var(--muted); font-size: 13px; }
+  pre { background: var(--bg); border: 1px solid var(--line); border-radius: 8px; padding: 12px; overflow: auto; font-size: 12px; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1>내 프로필</h1>
+  <p class="sub">이 양식은 내 PC(127.0.0.1)에서만 열리고, <b>저장</b>하면 내 PC의 <code id="where">~/.job-autofill/profile.json</code>에만 저장됩니다. 지원서 자동입력은 저장된 프로필만 씁니다.</p>
+  <div class="notice" id="claudeNotice" hidden><b>Claude가 채운 칸</b>은 주황색으로 표시됩니다. 맞는지 확인하고 고친 뒤 <b>저장</b>을 눌러 주세요. 저장하기 전에는 프로필에 반영되지 않습니다.</div>
+  <div id="form"></div>
+  <details class="raw"><summary>저장될 JSON 미리보기</summary><pre id="preview"></pre></details>
+</div>
+
+<div class="bar"><div class="in">
+  <span class="status" id="status">불러오는 중…</span>
+  <input type="file" id="file" accept=".json,application/json" hidden>
+  <button id="load">파일 불러오기</button>
+  <button id="export">파일로 내보내기</button>
+  <button class="primary" id="save">저장</button>
+</div></div>
+
+<datalist id="dl-test-names">
+  <option>TOEIC</option><option>TOEIC Speaking</option><option>OPIc</option><option>TOEFL iBT</option><option>TEPS</option>
+  <option>IELTS</option><option>G-TELP</option><option>JPT</option><option>JLPT</option><option>HSK</option><option>HSKK</option>
+  <option>TOCFL</option><option>DELF</option><option>DELE</option><option>TestDaF</option><option>FLEX</option>
+</datalist>
+
+<!-- 다음(카카오) 우편번호: 주소를 고르면 응답 객체 전체를 저장 (지원서 사이트의 우편번호 콜백에 그대로 넘기기 위함) -->
+<script src="https://t1.daumcdn.net/mapjsapi/bundle/postcode/prod/postcode.v2.js"></script>
+<script>
+/*
+ * SCHEMA에 섹션/필드를 추가하면 화면과 저장 JSON에 바로 반영된다.
+ *  - 섹션 id는 저장 위치 (점으로 중첩: 'education.bachelor' → {education: {bachelor: {...}}})
+ *  - repeat: true → 배열 (여러 개, "추가" 버튼), max: 최대 개수 / fold: true → 접어 두는 섹션 (값이 있으면 펼침)
+ *  - 필드 type: text | date | month | tel | email | select | radio | checkbox | textarea | postcode
+ *  - select/radio 값은 표시 텍스트로 저장 (지원서 보기와는 Claude가 같은 뜻으로 맞춤: 군필 ↔ 복무완료 등)
+ *  - 주민등록번호 같은 민감 식별번호와 비밀번호는 받지 않는다
+ */
+const SCHOOL = (gpa = true) => [
+  { key: 'school_name', label: '학교명', type: 'text' },
+  { key: 'graduation_status', label: '졸업 구분', type: 'select', options: ['졸업', '졸업예정', '재학', '휴학', '수료', '중퇴'] },
+  { key: 'start_ym', label: '입학', type: 'month' },
+  { key: 'end_ym', label: '졸업(예정)', type: 'month' },
+  ...(gpa ? [
+    { key: 'major', label: '전공(학과)', type: 'text', placeholder: '경영학과', hint: '학교 학과명 그대로' },
+    { key: 'gpa', label: '학점', type: 'text', placeholder: '3.8' },
+    { key: 'gpa_max', label: '만점', type: 'select', options: ['4.5', '4.3', '4.0', '100'] },
+  ] : []),
+];
+const SCHEMA = [
+  { id: 'personal', title: '인적사항', fields: [
+    { key: 'name_ko', label: '이름(한글)', type: 'text', placeholder: '홍길동' },
+    { key: 'gender', label: '성별', type: 'radio', options: ['남', '여'] },
+    { key: 'name_en_last', label: '영문 성 (Last Name)', type: 'text', placeholder: 'HONG', upper: true },
+    { key: 'name_en_first', label: '영문 이름 (First Name)', type: 'text', placeholder: 'GILDONG', upper: true },
+    { key: 'birthdate', label: '생년월일', type: 'date' },
+    { key: 'phone', label: '휴대폰', type: 'tel', placeholder: '010-1234-5678' },
+    { key: 'email', label: '이메일', type: 'email', placeholder: 'name@example.com', full: true, hint: '저장 시 아이디/도메인도 함께 만들어짐' },
+    { key: 'address', label: '주소', type: 'postcode', full: true },
+    { key: 'military_status', label: '병역', type: 'select', options: ['군필', '미필', '복무중', '면제', '해당없음'], hint: '사이트 표현(복무완료/예정 등)은 입력할 때 맞춤' },
+    { key: 'veteran', label: '보훈 대상', type: 'radio', options: ['비대상', '대상'] },
+    { key: 'disability', label: '장애 여부', type: 'radio', options: ['비대상', '대상'] },
+  ] },
+  { id: 'education', title: '최종 학력', fields: [
+    { key: 'highest_level', label: '최종 학력', type: 'select', options: ['고등학교', '전문학사', '학사', '석사', '박사'] },
+  ] },
+  { id: 'education.high_school', title: '고등학교', fields: SCHOOL(false) },
+  { id: 'education.associate', title: '전문대학 (전문학사)', fold: true, fields: SCHOOL() },
+  { id: 'education.bachelor', title: '대학교 (학사)', fields: [...SCHOOL(),
+    { key: 'minor_type', label: '부/복수전공', type: 'select', options: ['없음', '부전공', '복수전공', '이중전공'] },
+    { key: 'minor_major', label: '부/복수전공 학과', type: 'text', placeholder: '경제학과' },
+  ] },
+  { id: 'education.master', title: '대학원 (석사)', fold: true, fields: SCHOOL() },
+  { id: 'education.doctor', title: '대학원 (박사)', fold: true, fields: SCHOOL() },
+  { id: 'language', title: '어학 성적', repeat: true, max: 10, itemLabel: '어학', fields: [
+    { key: 'language', label: '언어', type: 'select', options: ['영어', '일본어', '중국어', '독일어', '프랑스어', '스페인어', '러시아어', '베트남어', '아랍어', '이탈리아어', '포르투갈어', '기타'] },
+    { key: 'test_name', label: '시험명', type: 'text', placeholder: 'TOEIC', list: 'dl-test-names' },
+    { key: 'score', label: '점수', type: 'text', placeholder: '900', hint: '점수형 시험' },
+    { key: 'grade', label: '등급', type: 'text', placeholder: 'IH / Level 6 / N1', hint: '등급형 시험' },
+    { key: 'test_date', label: '응시일(취득일)', type: 'date' },
+    { key: 'cert_no', label: '등록번호(수험번호)', type: 'text' },
+  ] },
+  { id: 'license', title: '자격증', repeat: true, max: 10, itemLabel: '자격증', fields: [
+    { key: 'name', label: '자격증명', type: 'text', placeholder: '컴퓨터활용능력 1급' },
+    { key: 'grade', label: '등급', type: 'text', placeholder: '1급', disabledIf: 'no_grade' },
+    { key: 'no_grade', label: '등급 없음', type: 'checkbox' },
+    { key: 'acquired_date', label: '취득일', type: 'date' },
+    { key: 'issuer', label: '발행기관', type: 'text', placeholder: '대한상공회의소' },
+    { key: 'cert_no', label: '자격번호', type: 'text' },
+  ] },
+  { id: 'career', title: '경력', repeat: true, max: 10, itemLabel: '경력', fields: [
+    { key: 'company', label: '회사명', type: 'text', placeholder: '(주)회사명' },
+    { key: 'department', label: '부서', type: 'text' },
+    { key: 'position', label: '직급/직책', type: 'text', placeholder: '사원 / 인턴' },
+    { key: 'employment_type', label: '고용 형태', type: 'select', options: ['정규직', '계약직', '인턴', '아르바이트', '프리랜서', '기타'] },
+    { key: 'start_date', label: '입사일', type: 'date' },
+    { key: 'end_date', label: '퇴사일', type: 'date', disabledIf: 'is_current' },
+    { key: 'is_current', label: '재직 중', type: 'checkbox' },
+    { key: 'duty', label: '담당 업무', type: 'textarea', full: true },
+  ] },
+];
+
+const UNSAVED_KEY = 'jaf_profile_unsaved_v1';
+const $ = s => document.querySelector(s);
+const esc = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+let edit = {};                // 편집 상태: 섹션 id → 객체(또는 배열)
+let byClaude = new Set();     // Claude 초안에서 온 칸 ("섹션.번호.키")
+let draftStamp = null;        // 마지막으로 반영한 초안
+let applied = {};             // 칸별로 마지막에 반영한 초안 값 → 초안이 그 칸을 바꾸지 않았으면 사용자가 고친 값을 덮지 않음
+let dirty = false;
+
+// 날짜: 사람이 적은 여러 형식(2024.08.30 / 2024-8 / 2024년 8월)을 입력칸 형식으로
+function normDate(v, type) {
+  const m = String(v || '').match(/(\d{4})\D*(\d{1,2})?\D*(\d{1,2})?/);
+  if (!m) return v || '';
+  const p = n => String(n).padStart(2, '0');
+  if (type === 'month') return m[2] ? `${m[1]}-${p(m[2])}` : '';
+  return m[2] && m[3] ? `${m[1]}-${p(m[2])}-${p(m[3])}` : (m[2] ? `${m[1]}-${p(m[2])}-01` : '');
+}
+function fmtPhone(v) {
+  const d = (v || '').replace(/\D/g, '').slice(0, 11);
+  if (d.length < 4) return d;
+  if (d.length < 8) return `${d.slice(0, 3)}-${d.slice(3)}`;
+  return d.length === 10 ? `${d.slice(0, 3)}-${d.slice(3, 6)}-${d.slice(6)}` : `${d.slice(0, 3)}-${d.slice(3, 7)}-${d.slice(7)}`;
+}
+
+function fieldEl(f, rec, uid, rerender) {
+  const wrap = document.createElement('label');
+  const mark = `${uid}.${f.key}`;
+  wrap.className = 'f' + (f.full || f.type === 'postcode' || f.type === 'textarea' ? ' full' : '') + (byClaude.has(mark) ? ' by-claude' : '');
+  wrap.innerHTML = `<span class="k">${esc(f.label)} <span class="badge">Claude가 채움</span></span>`;
+  const cur = rec[f.key];
+  const setv = v => { rec[f.key] = v; if (byClaude.delete(mark)) wrap.classList.remove('by-claude'); changed(); };
+
+  if (f.type === 'radio') {
+    const box = document.createElement('div'); box.className = 'radios';
+    f.options.forEach(o => {
+      const l = document.createElement('label');
+      l.innerHTML = `<input type="radio" name="${esc(mark)}" value="${esc(o)}"> ${esc(o)}`;
+      const r = l.querySelector('input'); r.checked = cur === o;
+      r.addEventListener('change', () => setv(o));
+      box.appendChild(l);
+    });
+    wrap.appendChild(box);
+  } else if (f.type === 'checkbox') {
+    const l = document.createElement('span'); l.className = 'check';
+    l.innerHTML = `<input type="checkbox"> ${esc(f.label)}`;
+    const c = l.querySelector('input'); c.checked = !!cur;
+    c.addEventListener('change', () => { setv(c.checked); rerender(); });
+    wrap.querySelector('.k').firstChild.textContent = ' '; wrap.appendChild(l);
+  } else if (f.type === 'select') {
+    const s = document.createElement('select');
+    const opts = cur && !f.options.includes(cur) ? [...f.options, cur] : f.options;   // 목록 밖 값도 지우지 않음
+    s.innerHTML = '<option value="">선택</option>' + opts.map(o => `<option>${esc(o)}</option>`).join('');
+    s.value = cur || '';
+    s.addEventListener('change', () => setv(s.value));
+    wrap.appendChild(s);
+  } else if (f.type === 'textarea') {
+    const t = document.createElement('textarea');
+    if (f.placeholder) t.placeholder = f.placeholder;
+    t.value = cur || '';
+    t.addEventListener('input', () => setv(t.value));
+    wrap.appendChild(t);
+  } else if (f.type === 'postcode') {
+    const a = cur || {};
+    const box = document.createElement('div'); box.style.display = 'grid'; box.style.gap = '8px';
+    box.innerHTML = `
+      <div class="row"><input data-p="zipcode" placeholder="우편번호" readonly style="max-width:140px"><button type="button">우편번호 검색</button></div>
+      <input data-p="address1" placeholder="기본 주소 (우편번호 검색으로 입력)" readonly>
+      <input data-p="address2" placeholder="상세 주소 (동·호수)">`;
+    const q = p => box.querySelector(`[data-p="${p}"]`);
+    q('zipcode').value = a.zipcode || ''; q('address1').value = a.address1 || ''; q('address2').value = a.address2 || '';
+    q('address2').addEventListener('input', e => setv({ ...(rec[f.key] || {}), address2: e.target.value }));
+    box.querySelector('button').addEventListener('click', e => {
+      e.preventDefault();
+      if (!(window.daum && daum.Postcode)) { status('우편번호 서비스를 불러오지 못했습니다 (인터넷 연결 확인)', 'warn'); return; }
+      new daum.Postcode({
+        oncomplete(d) {
+          const addr1 = d.userSelectedType === 'J' ? d.jibunAddress : d.roadAddress;
+          q('zipcode').value = d.zonecode; q('address1').value = addr1;
+          const keep = ['zonecode', 'address', 'addressType', 'userSelectedType', 'roadAddress', 'jibunAddress', 'autoRoadAddress',
+            'autoJibunAddress', 'bname', 'bname1', 'bname2', 'buildingName', 'buildingCode', 'apartment', 'sido', 'sigungu',
+            'sigunguCode', 'bcode', 'roadnameCode', 'roadname', 'query'];
+          setv({ ...(rec[f.key] || {}), zipcode: d.zonecode, address1: addr1, daum: Object.fromEntries(keep.filter(k => k in d).map(k => [k, d[k]])) });
+          q('address2').focus();
+        },
+      }).open();
+    });
+    wrap.appendChild(box);
+    if (a.address1 && !a.daum) { const h = document.createElement('span'); h.className = 'hint'; h.textContent = '우편번호 검색으로 한 번 골라 두면 지원서의 주소 검색 창도 자동으로 처리됩니다'; wrap.appendChild(h); }
+  } else {
+    const i = document.createElement('input');
+    i.type = f.type === 'tel' ? 'tel' : f.type;
+    if (f.placeholder) i.placeholder = f.placeholder;
+    if (f.list) i.setAttribute('list', f.list);
+    i.value = (f.type === 'date' || f.type === 'month') ? normDate(cur, f.type) : (cur || '');
+    if (f.disabledIf && rec[f.disabledIf]) { i.disabled = true; i.value = ''; delete rec[f.key]; }
+    i.addEventListener('input', () => {
+      if (f.type === 'tel') i.value = fmtPhone(i.value);
+      if (f.upper) i.value = i.value.toUpperCase();
+      setv(i.value.trim());
+    });
+    wrap.appendChild(i);
+  }
+  if (f.hint) { const h = document.createElement('span'); h.className = 'hint'; h.textContent = f.hint; wrap.appendChild(h); }
+  return wrap;
+}
+
+function gridOf(sec, rec, uid) {
+  const grid = document.createElement('div'); grid.className = 'grid';
+  const fill = () => { grid.innerHTML = ''; sec.fields.forEach(f => grid.appendChild(fieldEl(f, rec, uid, fill))); };
+  fill();
+  return grid;
+}
+const filledRec = (sec, r) => sec.fields.some(f => f.type !== 'checkbox' && r && r[f.key] !== undefined && r[f.key] !== '' && r[f.key] !== null);
+
+function render() {
+  const root = $('#form'); root.innerHTML = '';
+  SCHEMA.forEach(sec => {
+    let card;
+    if (sec.fold) {
+      card = document.createElement('details'); card.className = 'card';
+      card.open = filledRec(sec, edit[sec.id]);
+      card.innerHTML = `<summary>${esc(sec.title)}</summary>`;
+    } else { card = document.createElement('section'); card.className = 'card'; }
+    if (!sec.repeat) {
+      edit[sec.id] = edit[sec.id] || {};
+      if (!sec.fold) card.innerHTML = `<h2>${esc(sec.title)}</h2>`;
+      card.appendChild(gridOf(sec, edit[sec.id], sec.id));
+    } else {
+      const list = edit[sec.id] = Array.isArray(edit[sec.id]) ? edit[sec.id] : [];
+      card.innerHTML = `<h2>${esc(sec.title)} <span class="count">${list.length}개${sec.max ? ` / 최대 ${sec.max}` : ''}</span></h2>`;
+      if (!list.length) card.insertAdjacentHTML('beforeend', '<p class="empty">아직 없습니다. 아래 버튼으로 추가하세요.</p>');
+      list.forEach((rec, i) => {
+        const box = document.createElement('div'); box.className = 'item';
+        box.innerHTML = `<div class="item-head"><span>${esc(sec.itemLabel)} ${i + 1}</span><button type="button" class="del">삭제</button></div>`;
+        box.querySelector('.del').addEventListener('click', () => {
+          if (filledRec(sec, rec) && !confirm(`${sec.itemLabel} ${i + 1}을(를) 삭제할까요?`)) return;
+          list.splice(i, 1);
+          byClaude = new Set([...byClaude].filter(k => !k.startsWith(`${sec.id}.`)));   // 번호가 바뀌므로 표시는 지움
+          changed(); render();
+        });
+        box.appendChild(gridOf(sec, rec, `${sec.id}.${i}`));
+        card.appendChild(box);
+      });
+      const add = document.createElement('button'); add.type = 'button'; add.className = 'add';
+      add.textContent = `+ ${sec.itemLabel} 추가`;
+      add.disabled = !!sec.max && list.length >= sec.max;
+      add.addEventListener('click', () => { list.push({}); changed(); render(); });
+      card.appendChild(add);
+    }
+    root.appendChild(card);
+  });
+  $('#claudeNotice').hidden = !byClaude.size;
+  preview();
+}
+
+// ---------- 저장 형식 ↔ 편집 상태 ----------
+const getPath = (o, path) => path.split('.').reduce((a, k) => (a && typeof a === 'object' ? a[k] : undefined), o);
+function setPath(o, path, v) { const ks = path.split('.'); let a = o; ks.slice(0, -1).forEach(k => { a = a[k] = a[k] && typeof a[k] === 'object' ? a[k] : {}; }); a[ks.at(-1)] = v; }
+
+function exportRec(sec, src) {
+  const o = {};
+  sec.fields.forEach(f => {
+    const v = src[f.key];
+    if (v === undefined || v === '' || v === false || v === null) { if (f.type === 'checkbox' && sec.repeat) o[f.key] = false; return; }
+    if (f.type === 'postcode') {
+      if (v.zipcode) o.zipcode = v.zipcode; if (v.address1) o.address1 = v.address1; if (v.address2) o.address2 = v.address2;
+      if (v.daum) o.address_daum = v.daum;
+    } else if (f.key === 'email') {
+      o.email = v; const [id, dom] = v.split('@'); o.email_id = id || ''; o.email_domain = dom || '';
+    } else o[f.key] = v;
+  });
+  return o;
+}
+function exportJSON() {
+  const out = { version: 1, updated_at: new Date().toISOString() };
+  SCHEMA.forEach(sec => {
+    if (sec.repeat) { out[sec.id] = (edit[sec.id] || []).filter(r => filledRec(sec, r)).map(r => exportRec(sec, r)); return; }
+    const o = exportRec(sec, edit[sec.id] || {});
+    if (Object.keys(o).length) setPath(out, sec.id, { ...(getPath(out, sec.id) || {}), ...o });
+  });
+  return out;
+}
+function importRec(sec, src) {
+  const o = {};
+  sec.fields.forEach(f => {
+    if (f.type === 'postcode') {
+      if (src.zipcode || src.address1 || src.address2) o[f.key] = { zipcode: src.zipcode || '', address1: src.address1 || '', address2: src.address2 || '', daum: src.address_daum };
+    } else if (src[f.key] !== undefined && src[f.key] !== null && src[f.key] !== '') o[f.key] = src[f.key];
+  });
+  return o;
+}
+function importJSON(j) {
+  edit = {};
+  SCHEMA.forEach(sec => {
+    const src = getPath(j, sec.id);
+    edit[sec.id] = sec.repeat ? (Array.isArray(src) ? src.map(r => importRec(sec, r || {})) : []) : importRec(sec, src || {});
+  });
+}
+// Claude 초안 합치기: 초안에 있는 칸만 덮어쓰고 표시
+function mergeDraft(j) {
+  let n = 0;
+  SCHEMA.forEach(sec => {
+    const src = getPath(j, sec.id);
+    if (!src) return;
+    const put = (target, rec, uid) => Object.entries(rec).forEach(([k, v]) => {
+      const mark = `${uid}.${k}`, sig = JSON.stringify(v);
+      if (applied[mark] === sig) return;   // 이 칸은 초안이 안 바뀜
+      applied[mark] = sig;
+      const f = sec.fields.find(x => x.key === k);
+      if (f && f.type === 'postcode') { target[k] = { ...(target[k] || {}), ...Object.fromEntries(Object.entries(v).filter(([, x]) => x)) }; }
+      else target[k] = v;
+      byClaude.add(mark); n++;
+    });
+    if (sec.repeat) {
+      if (!Array.isArray(src)) return;
+      const list = edit[sec.id] = Array.isArray(edit[sec.id]) ? edit[sec.id] : [];
+      src.forEach((r, i) => { list[i] = list[i] || {}; put(list[i], importRec(sec, r || {}), `${sec.id}.${i}`); });
+    } else { edit[sec.id] = edit[sec.id] || {}; put(edit[sec.id], importRec(sec, src), sec.id); }
+  });
+  return n;
+}
+
+function preview() { $('#preview').textContent = JSON.stringify(exportJSON(), null, 2); }
+function status(msg, cls = '') { const s = $('#status'); s.textContent = msg; s.className = 'status ' + cls; }
+function changed() {
+  dirty = true;
+  try { localStorage.setItem(UNSAVED_KEY, JSON.stringify({ edit, byClaude: [...byClaude], draftStamp, applied })); } catch {}
+  status('저장 안 됨 — 확인 후 저장을 눌러 주세요', 'warn');
+  $('#claudeNotice').hidden = !byClaude.size;
+  preview();
+}
+
+$('#save').addEventListener('click', async () => {
+  try {
+    const r = await fetch('/api/profile', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(exportJSON()) });
+    const j = await r.json();
+    if (!r.ok) throw new Error(j.error || r.status);
+    dirty = false; byClaude.clear(); draftStamp = null; applied = {};
+    try { localStorage.removeItem(UNSAVED_KEY); } catch {}
+    render(); status(`저장 완료 → ${j.path}`, 'ok');
+  } catch (e) { status(`저장 실패: ${e.message} — 프로필 서버가 켜져 있는지 확인`, 'warn'); }
+});
+$('#export').addEventListener('click', () => {
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(new Blob([JSON.stringify(exportJSON(), null, 2)], { type: 'application/json' })); a.download = 'profile.json'; a.click();
+});
+$('#load').addEventListener('click', () => $('#file').click());
+$('#file').addEventListener('change', async e => {
+  const file = e.target.files[0]; if (!file) return;
+  try { importJSON(JSON.parse(await file.text())); byClaude.clear(); render(); changed(); status(`불러옴: ${file.name} — 저장을 눌러야 반영`, 'warn'); }
+  catch { status('JSON 형식이 아닙니다', 'warn'); }
+  e.target.value = '';
+});
+window.addEventListener('beforeunload', e => { if (dirty) { e.preventDefault(); e.returnValue = ''; } });
+
+// Claude가 초안(draft.json)을 쓰면 2초 안에 칸에 들어가고 주황색으로 표시
+async function pollDraft() {
+  try {
+    const d = await (await fetch('/api/draft', { cache: 'no-store' })).json();
+    const stamp = d && Object.keys(d).length ? JSON.stringify(d) : null;
+    if (stamp && stamp !== draftStamp) {
+      draftStamp = stamp;
+      const n = mergeDraft(d);
+      if (n) { render(); changed(); status(`Claude가 ${n}칸을 채웠습니다 — 확인 후 저장`, 'claude'); }
+    }
+  } catch {}
+}
+
+(async () => {
+  let saved = {};
+  try { saved = await (await fetch('/api/profile', { cache: 'no-store' })).json(); } catch { status('프로필 서버에 연결할 수 없습니다 — python scripts/profile_server.py --open', 'warn'); }
+  importJSON(saved || {});
+  let unsaved = null;
+  try { unsaved = JSON.parse(localStorage.getItem(UNSAVED_KEY) || 'null'); } catch {}
+  if (unsaved && unsaved.edit) { edit = unsaved.edit; byClaude = new Set(unsaved.byClaude || []); draftStamp = unsaved.draftStamp || null; applied = unsaved.applied || {}; dirty = true; }   // 이미 반영한 초안을 다시 덮어쓰지 않게
+  render();
+  if (dirty) status('저장 안 된 입력을 불러왔습니다 — 확인 후 저장', 'warn');
+  else status(Object.keys(saved || {}).length ? '저장된 프로필을 불러왔습니다' : '프로필이 없습니다 — 직접 적거나 Claude에게 이력서·정보를 알려 주세요', Object.keys(saved || {}).length ? 'ok' : '');
+  await pollDraft();
+  setInterval(pollDraft, 2000);
+})();
+</script>
+</body>
+</html>

@@ -1,0 +1,5 @@
+__pycache__/
+*.pyc
+# 개인 프로필은 ~/.job-autofill/ 에 저장되어 이 폴더에 들어오지 않음. 혹시 복사해 두었을 때를 위해:
+profile.json
+draft.json
