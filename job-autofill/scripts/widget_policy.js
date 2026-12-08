@@ -299,6 +299,21 @@
   // 오류문구 판정: 옆 드롭다운(aria-live 목록) 등 칸을 품은 요소는 제외 (2026-11-20 실사이트 평점 칸 오판)
   const errorNear = el => { if (attr(el, 'aria-invalid') === 'true') return '형식 오류(aria-invalid)'; const row = rowOf(el); const e = row && [...row.querySelectorAll('[role=alert], [aria-live], [class*=error], [class*=invalid], [class*=warn]')].find(x => vis(x) && clean(x.textContent) && clean(x.textContent).length < 80 && !x.querySelector('input, select, button, [role=combobox], [role=listbox]')); return e ? clean(e.textContent).slice(0, 40) : null; };
 
+  // 후보 목록 기다리기: 맞는 항목이 보이면 바로, 목록이 멈췄는데(같은 목록 3번 연속) 없으면 기다리지 않고 끝
+  //   2026-12-08 사용자 "검색이 너무 오래 걸림": 예전엔 못 찾으면 매번 250ms×12~20(3~5초)를 다 기다림
+  async function waitList(pick, max = 3000) {
+    let sig = '', stable = 0; const t0 = Date.now();
+    while (Date.now() - t0 < max) {
+      await sleep(100);
+      const items = optionsVisible(), hit = pick(items);
+      if (hit) return hit;
+      const now = items.map(x => clean(x.textContent)).join('|');
+      if (now && now === sig) { if (++stable >= 3) return null; } else stable = 0;
+      sig = now;
+    }
+    return null;
+  }
+
   // 목록에서 항목 찾기: 보이는 것 → 목록 안 스크롤(가상 목록) → 더보기
   async function findOption(value, rounds = 12) {
     for (let i = 0; i < rounds; i++) {
@@ -309,7 +324,7 @@
       if (list && list.scrollTop + list.clientHeight < list.scrollHeight - 2) { list.scrollTop += list.clientHeight * 0.8; await sleep(200); continue; }
       const more = [...document.querySelectorAll('button, a')].find(b => vis(b) && RX.loadMore.test(textOf(b)) && opts[0] && b.closest('[role=listbox], ul, [class*=list], [class*=result]'));
       if (more) { realClick(more); await sleep(400); continue; }
-      await sleep(250);
+      await sleep(120);
     }
     return null;
   }
@@ -427,7 +442,9 @@
         el.focus(); realClick(el); setNative(el, value); fire(el, ['input']); key(el, String(value).slice(-1));
         if (window.jQuery) { try { window.jQuery(el).trigger('keyup'); } catch (e) {} }
         let hit = null;
-        for (let i = 0; i < 12 && !hit; i++) { await sleep(250); const items = optionsVisible(); hit = items.find(x => same(x.textContent, value) || same((x.querySelector('[data-name]') || x).dataset.name || '', value)) || (i >= 6 && items.find(x => /직접\s*입력|직접\s*등록|추가하기|add\s*"/i.test(x.textContent))); }
+        const named = v => items => items.find(x => same(x.textContent, v) || same((x.querySelector('[data-name]') || x).dataset.name || '', v));
+        let direct = null;   // 첫 목록에 "직접 입력"이 있으면 기억 (꼬리 떼기도 실패하면 다시 치지 않고 바로 씀)
+        hit = await waitList(items => { const h = named(value)(items); if (!h) direct = items.find(x => /직접\s*입력|직접\s*등록|추가하기|add\s*"/i.test(x.textContent)) || direct; return h; });
         // 같은 항목이 없으면 끝의 일반 꼬리(학과·과·전공·학부·학교)를 떼고 다시 검색 → 뗀 이름과 같은 항목만 (비슷한 것은 안 고름)
         //   2026-11-20 실사이트: 프로필 "경영학과" ↔ 목록 "경영학" (경영학과로 치면 "파이낸스경영학과"만 뜸)
         //   순서: "과/부"만 뗌(경영학과→경영학, 경영학부→경영학) → 그래도 없으면 "학과/학부/전공"(전자학과→전자)
@@ -436,14 +453,15 @@
         for (const alt of alts) {
           if (hit) break;
           setNative(el, alt); fire(el, ['input']); key(el, alt.slice(-1)); if (window.jQuery) { try { window.jQuery(el).trigger('keyup'); } catch (e) {} }
-          for (let i = 0; i < 12 && !hit; i++) { await sleep(250); hit = optionsVisible().find(x => same(x.textContent, alt) || same((x.querySelector('[data-name]') || x).dataset.name || '', alt)); }
+          hit = await waitList(named(alt));
         }
         // 꼬리 떼기도 실패 → 원래 값으로 다시 치고 "○○ 직접 입력" 항목. 목록이 다시 그려지는 동안 옛 항목을 누르지 않게
         //   같은 항목이 두 번 연속 보일 때(목록이 멈춤) 누른다 (2026-11-20 자격증 명 실패 후 수정)
+        if (!hit && direct && !alts.length && direct.isConnected) hit = direct;   // 다시 칠 필요 없음 (목록 그대로)
         if (!hit) {
           setNative(el, String(value)); fire(el, ['input']); key(el, String(value).slice(-1)); if (window.jQuery) { try { window.jQuery(el).trigger('keyup'); } catch (e) {} }
           let prev = null;
-          for (let i = 0; i < 20 && !hit; i++) { await sleep(250); const cur = optionsVisible().find(x => /직접\s*(입력|등록)|추가하기/.test(x.textContent) && norm(x.textContent).includes(norm(value))); if (cur && cur === prev && cur.isConnected) hit = cur; prev = cur; }
+          for (let i = 0; i < 25 && !hit; i++) { await sleep(120); const cur = optionsVisible().find(x => /직접\s*(입력|등록)|추가하기/.test(x.textContent) && norm(x.textContent).includes(norm(value))); if (cur && cur === prev && cur.isConnected) hit = cur; prev = cur; }
         }
         if (!hit) { const sb = buttonsNear(el).find(b => RX.search.test(textOf(b)) || (!textOf(b) && b.querySelector('svg, i, img'))); if (sb) { realClick(sb); await sleep(800); hit = await findOption(value, 4); } }
         if (!hit) return el.value === String(value) ? done(true, '후보 없음 — 입력값 유지') : { ok: false, error: '후보 없음' };
@@ -522,11 +540,14 @@
 
   // ---------- 찾기: 문서 + 같은 출처 iframe + shadow DOM ----------
   const SCAN_SEL = 'input, select, textarea, button, a[href], a[onclick], [role=button], [role=link], [role=combobox], [role=listbox], [role=tab], [role=radio], [role=checkbox], [role=switch], [role=slider], [role=spinbutton], [role=textbox], [aria-haspopup], [aria-expanded], [contenteditable=true], iframe';
+  let rootsCache = null, rootsAt = 0;
   function allRoots() {
+    if (rootsCache && Date.now() - rootsAt < 2000) return rootsCache;   // 사라진 root는 vis()에서 걸러짐
     const roots = [document];
     for (const f of document.querySelectorAll('iframe')) { try { if (f.contentDocument) roots.push(f.contentDocument); } catch (e) {} }
     const walk = root => root.querySelectorAll('*').forEach(n => { if (n.shadowRoot) { roots.push(n.shadowRoot); walk(n.shadowRoot); } });
     roots.slice().forEach(walk);
+    rootsCache = roots; rootsAt = Date.now();
     return roots;
   }
   function scan() {
@@ -563,11 +584,13 @@
   function nextStep() {
     const all = scan();
     const todo = all.filter(x => FILL.has(x.kind) && !isFilled(x.el, x.kind)).map(x => ({ ...x, top: x.box.getBoundingClientRect().top })).sort((a, b) => a.top - b.top);
-    const inView = todo.find(x => x.top > 60 && x.top < innerHeight - 120);
-    if (inView) return { action: '입력', el: inView.el, kind: inView.kind, why: inView.why, procedure: KINDS[inView.kind] };
+    // 2026-12-08 사용자 "스크롤이 너무 오래 걸림": 칸은 DOM에 이미 있으므로 화면 밖이어도 위에서부터 첫 빈 칸을 바로 고른다
+    //   (act가 그 칸만 화면 가운데로 가져와 사용자는 계속 진행을 봄). 예전: 화면 안 칸만 → 절반씩 스크롤 + 450ms 대기 반복
+    const target = todo.find(x => x.top > 60 && x.top < innerHeight - 120) || todo[0];
+    if (target) return { action: '입력', el: target.el, kind: target.kind, why: target.why, procedure: KINDS[target.kind] };
     const collapsed = all.find(x => x.kind === 'expand' && attr(x.el, 'aria-expanded') === 'false');
     if (collapsed) return { action: '버튼', el: collapsed.el, kind: 'expand', procedure: KINDS.expand };
-    if (scrollY + innerHeight < document.documentElement.scrollHeight - 50) return { action: '스크롤', procedure: '현재 화면 높이의 절반만큼 내림', amount: Math.round(innerHeight / 2) };   // 2026-11-20 사용자: 절반씩
+    if (scrollY + innerHeight < document.documentElement.scrollHeight - 50) return { action: '스크롤', procedure: '맨 아래로 한 번 (늦게 그려지는 칸 확인)', amount: document.documentElement.scrollHeight };
     return { action: '완료', procedure: '이 화면 빈 칸 없음 → 다음 탭. 저장/다음/제출은 사람. 줄 추가는 프로필 항목 수를 보고 2단계가 정함' };
   }
 

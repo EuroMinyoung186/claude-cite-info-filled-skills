@@ -6,8 +6,10 @@ description: 한국 기업 채용 지원서(인적사항·학력·어학·자격
 # 지원서 자동입력
 
 두 단계로 나눈다.
-1. **어떻게 조작할지**는 페이지에 넣는 코드(`scripts/widget_policy.js`)가 칸의 **구조**만 보고 정한다 (라벨 내용과 무관). 빈 네모 → 입력, 펼치는 목록 → 열고 고르기, 화면 밖 → 화면 절반씩 스크롤 …
-2. **무슨 값을 넣을지**는 Claude가 저장된 프로필과 `references/value_rules.md`로 정한다.
+1. **어떻게 조작할지**는 페이지에 넣는 코드(`scripts/widget_policy.js`)가 칸의 **구조**만 보고 정한다 (라벨 내용과 무관). 빈 네모 → 입력, 펼치는 목록 → 열고 고르기, 화면 밖 칸도 DOM 순서로 바로 …
+2. **무슨 값을 넣을지**도 먼저 코드(`scripts/value_policy.js`, 섹션·라벨·보기 규칙)가 정한다. **코드가 못 정한 칸만** Claude가 `references/value_rules.md`로 정한다.
+
+속도가 핵심이다: 칸마다 Claude가 판단하지 않는다. `JAFAuto`가 페이지 안에서 끝까지 돌고, Claude 호출은 화면당 몇 번뿐이다.
 
 필요한 것: Claude in Chrome(`mcp__claude-in-chrome__*` 도구), Python 3 (표준 라이브러리만).
 아래 `scripts/…`, `assets/…`, `references/…`는 이 스킬 폴더 기준 경로다.
@@ -48,30 +50,30 @@ description: 한국 기업 채용 지원서(인적사항·학력·어학·자격
 const load = n => Promise.race([
   new Promise((ok, ng) => { const s = document.createElement('script'); s.src = `http://127.0.0.1:8765/scripts/${n}.js`; s.onload = ok; s.onerror = () => ng(new Error(n)); document.head.appendChild(s); }),
   new Promise((_, ng) => setTimeout(() => ng(new Error(n + ' 시간 초과')), 5000))]);
-let r; try { for (const n of ['popup_task', 'widget_policy', 'widget_driver']) await load(n); r = 'ok'; } catch (e) { r = 'fail ' + e.message; }
+let r; try { for (const n of ['popup_task', 'widget_policy', 'value_policy', 'widget_driver']) await load(n); r = 'ok'; } catch (e) { r = 'fail ' + e.message; }
 r + ' / ' + typeof window.JAFNext
 ```
-`fail`이면 세 파일을 읽어서 **내용을 그대로** `javascript_tool`로 순서대로 실행한다: `popup_task.js` → `widget_policy.js` → `widget_driver.js`.
+`fail`이면 세 파일을 읽어서 **내용을 그대로** `javascript_tool`로 순서대로 실행한다: `popup_task.js` → `widget_policy.js` → `value_policy.js` → `widget_driver.js`.
 - 원인: 사이트 보안 정책(CSP)이 막거나, Chrome이 "로컬 네트워크 기기 접근" 허용을 묻는 중이라 응답이 없음 (확인: 2026-12 실사이트에서 응답 없이 멈춤 → 5초 제한).
   사용자가 그 사이트에 로컬 네트워크 접근을 허용하면 다음부터 불러오기가 된다고 알려 줄 수 있다.
 이미 들어 있는지는 `typeof window.JAFNext === 'function'`으로 확인 (탭·페이지가 바뀌면 다시 넣는다). 화면 왼쪽에 진행 기록 패널이 뜬다.
 
-### 반복
-```js
-await JAFNext()      // → {"action":"입력","ref":"w3","kind":"dropdown","field":{label, section, placeholder, options, nth, of}}
-```
-- `입력` → 프로필과 `references/value_rules.md`로 값을 정해 `await JAFDo(ref, 값, '키 이름')`.
-  넣을 게 없으면 `await JAFDo(ref, null)` (그 칸을 건너뜀 표시).
-  고르는 칸은 **보기 글자 그대로** 넘긴다. 주소 검색 팝업(`popup` 종류)은
-  `JSON.stringify({query: 기본주소, match: 우편번호, daum: profile.personal.address_daum})`.
-- `버튼` (접힌 섹션 펼치기 등) → `await JAFDo(ref, true)`.
-- `완료` → 이 화면 끝. 같은 페이지 안 다른 탭(인적사항/학력/어학…)으로 넘어가는 **탭 머리**는 눌러도 되지만, 누르면 저장되거나 페이지가 바뀌는 "다음" 류면 누르지 말고 사용자에게 넘긴다. 새 화면에서는 코드를 다시 넣고 반복.
-- `멈춤` → 스크린샷을 보고 판단하거나 사용자에게 묻는다.
-
-호출을 줄이려면 실행과 다음 관찰을 한 번에:
-```js
-JSON.stringify({ done: JSON.parse(await JAFDo('w3', '졸업', 'graduation_status')), next: JSON.parse(await JAFNext()) })
-```
+### 반복 (code as policy)
+1. `profile.json`을 읽어 한 번에 넘긴다 (프로필은 탭 메모리에만 둠, 사이트 저장소에 쓰지 않음):
+   ```js
+   await JAFAuto(<profile.json 내용>)   // 같은 페이지에서 다시 부를 땐 await JAFAuto()
+   ```
+   → `{status, filled, skipped, ask, failed, need_rows}`. 정책이 정한 칸은 이미 입력됐다.
+2. `status: '계속'`(시간 제한 20초)이면 `await JAFAuto()`를 다시 부른다.
+3. `ask`(코드가 못 정한 칸)만 Claude가 `value_rules.md`로 정해 **한 번에** 넣는다:
+   ```js
+   await JAFFill([['w12', '복무완료', 'personal.military_status'], ['w15', null]])   // null = 넣지 않음
+   ```
+   고르는 칸은 **보기 글자 그대로**. 뜻이 애매하면(보훈·장애·병역) null로 두고 보고. 넣은 뒤 새 칸이 열렸을 수 있으니 `JAFAuto()`를 한 번 더.
+4. `failed`는 스크린샷으로 확인해 한 번만 직접 시도, 안 되면 사용자 몫.
+5. `need_rows`가 있으면 아래 "줄 추가" 후 `JAFAuto()`.
+6. `status: '완료'` → 이 화면 끝. 같은 페이지 안 탭 머리(인적사항/학력/어학…)는 눌러도 되지만, 저장되거나 페이지가 바뀌는 "다음" 류는 누르지 말고 사용자에게 넘긴다. 새 화면에서는 코드를 다시 넣고 `JAFAuto(profile)`.
+- 한 칸씩 직접 하려면 `JAFNext()` → `JAFDo(ref, 값, 키)` (디버깅용).
 
 ### 줄 추가
 프로필의 어학·자격·경력 항목이 화면의 줄보다 많으면 그 묶음의 "추가 / +" 버튼을 찾아 `JAFWidget.classify(el)`로 `add-row`인지 확인 후 `JAFWidget.act(el, info)`. 새 줄이 생기면 반복을 계속한다. 프로필 항목 수보다 많이 추가하지 않는다.
